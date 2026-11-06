@@ -1,0 +1,6 @@
+digraph G { fontname="Liberation Serif"; node [fontname="Liberation Serif", fontsize=11, shape=box, style="rounded,filled", fillcolor="#f4f1ea", color="#5a5a5a"]; edge [fontname="Liberation Serif", fontsize=9, color="#444444"]; rankdir=LR; ranksep=0.35;
+ r [label="Setpoint\nT_set(t)", shape=plaintext, style=""]; sum [label="+/-", shape=circle, fillcolor="#ffffff"];
+ pid [label="PID\nKp, Ki, Kd\nanti-windup", fillcolor="#dbe6f1"]; split [label="Split range\nu>0: heater\nu<0: ice fan\ndeadband", fillcolor="#fff7e0"];
+ plant [label="Chamber air\nC dT/dt = P_h - P_c\n- (T - T_amb)/R", fillcolor="#e3efd9"]; sen [label="DHT22\n(0.5 Hz, 0.1 C)"]; y [label="T_air", shape=plaintext, style=""];
+ r -> sum; sum -> pid [label="e"]; pid -> split [label="u"]; split -> plant [label="P_h, P_c"]; plant -> y; plant -> sen; sen -> sum [label="measured T"];
+}

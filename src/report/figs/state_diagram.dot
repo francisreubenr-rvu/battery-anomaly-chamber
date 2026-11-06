@@ -1,0 +1,9 @@
+digraph G { fontname="Liberation Serif"; node [fontname="Liberation Serif", fontsize=11, shape=box, style="rounded,filled", fillcolor="#f4f1ea", color="#5a5a5a"]; edge [fontname="Liberation Serif", fontsize=9, color="#444444"]; rankdir=LR; node [shape=ellipse, style=filled]; ranksep=0.6;
+ boot [label="BOOT\nself-test", fillcolor="#eeeeee"]; idle [label="IDLE"]; heat [label="HEAT", fillcolor="#f6d5d3"];
+ soak [label="SOAK\n(hold)", fillcolor="#e3efd9"]; cool [label="COOL", fillcolor="#dbe6f1"]; trip [label="TRIP\n(latched)", fillcolor="#f2b8b5", penwidth=2];
+ boot -> idle [label="sensors OK"]; boot -> trip [label="sensor fail"];
+ idle -> heat [label="start, e < -band"]; idle -> cool [label="start, e > +band"];
+ heat -> soak [label="|e| < 0.5 K"]; cool -> soak [label="|e| < 0.5 K"]; soak -> heat [label="setpoint up"]; soak -> cool [label="setpoint down"];
+ soak -> idle [label="profile done"]; heat -> trip [label="limit / stale"]; cool -> trip [label="limit / stale"]; soak -> trip [label="limit / gas / swell"];
+ trip -> idle [label="manual reset\nafter cool-down"];
+}

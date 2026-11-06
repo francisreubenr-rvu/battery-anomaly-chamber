@@ -1,0 +1,5 @@
+digraph G { fontname="Liberation Serif"; node [fontname="Liberation Serif", fontsize=11, shape=box, style="rounded,filled", fillcolor="#f4f1ea", color="#5a5a5a"]; edge [fontname="Liberation Serif", fontsize=9, color="#444444"]; rankdir=TB; ranksep=0.45; nodesep=0.4;
+ a [label="Pick city + date"]; b [label="Fetch hourly\nT and RH (API)"]; c [label="Clean, convert\nto local time"];
+ d [label="Time-compress\nby factor k"]; e [label="Clamp to safe\nenvelope, rate limit"]; f [label="JSON profile\nvia MQTT"]; g [label="ESP32 linear\ninterpolation each 2 s"]; h [label="PID tracks\nT_set(t)"];
+ {rank=same; a; b; c; d;} {rank=same; e; f; g; h;} a -> b -> c -> d; d -> e; e -> f -> g -> h;
+}

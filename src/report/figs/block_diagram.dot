@@ -1,0 +1,18 @@
+digraph G { fontname="Liberation Serif"; node [fontname="Liberation Serif", fontsize=11, shape=box, style="rounded,filled", fillcolor="#f4f1ea", color="#5a5a5a"]; edge [fontname="Liberation Serif", fontsize=9, color="#444444"]; rankdir=LR; nodesep=0.25; ranksep=0.55;
+ subgraph cluster_pwr { label="Power path (outside box)"; style=dashed; color="#888888";
+   adp [label="12 V adapter"]; fuse [label="Fuse"]; ksd [label="KSD301 60 C\nthermostat (NC)", fillcolor="#f6d5d3"]; }
+ subgraph cluster_ctl { label="Controller"; style=dashed; color="#888888";
+   esp [label="ESP32 DevKit\n(PID, states,\nsafety, MQTT)", fillcolor="#dbe6f1"]; }
+ subgraph cluster_act { label="Actuators"; style=dashed; color="#888888";
+   q1 [label="IRLZ44N #1"]; heat [label="10 ohm cement\nheater + fan"]; q3 [label="Fan MOSFET"]; ice [label="Ice store\n+ valve fan"]; }
+ subgraph cluster_cell { label="Cell bay"; style=dashed; color="#888888";
+   cell [label="18650 cell\nin holder", fillcolor="#e3efd9"]; q2 [label="IRLZ44N #2"]; load [label="10 ohm load\n(outside box)"]; }
+ subgraph cluster_sns { label="Sensors"; style=dashed; color="#888888";
+   dht [label="DHT22\nair T / RH"]; ds [label="DS18B20\ncell surface T"]; div [label="Voltage divider\ncell V"]; fsr [label="FSR-402\nswelling"]; mq [label="MQ-135\nvapour"]; }
+ subgraph cluster_ui { label="Local and remote UI"; style=dashed; color="#888888";
+   oled [label="OLED + buzzer\n+ RGB LED"]; wifi [label="Wi-Fi -> MQTT broker\n-> dashboard + twin"]; }
+ adp -> fuse -> ksd -> heat; q1 -> heat [label="low side"]; esp -> q1 [label="PWM"]; esp -> q3; q3 -> ice;
+ cell -> load; q2 -> load [label="low side"]; esp -> q2;
+ dht -> esp; ds -> esp; div -> esp; fsr -> esp; mq -> esp; cell -> div [style=dotted]; cell -> ds [style=dotted]; cell -> fsr [style=dotted];
+ esp -> oled; esp -> wifi [dir=both];
+}

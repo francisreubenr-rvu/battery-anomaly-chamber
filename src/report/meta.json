@@ -1,0 +1,31 @@
+{
+  "title": "IoT-Based Battery Environmental Test Chamber with Climate Replay and In-Chamber Health Monitoring",
+  "footerTitle": "IoT-Based Battery Environmental Test Chamber",
+  "guide": "Dr. Sheela S",
+  "designation": "Assistant Professor",
+  "team": [
+    {
+      "name": "Francis Reuben R",
+      "usn": "1RUA25CSE0168"
+    },
+    {
+      "name": "Avaneesh Rajesh Shetty",
+      "usn": "1RUA25CSE0096"
+    },
+    {
+      "name": "Mohammed Affan Khan",
+      "usn": "1RUA25CSE0265"
+    },
+    {
+      "name": "Vivek Gowda BN",
+      "usn": "1RUA25CSE0530"
+    }
+  ],
+  "abstract": "This project explores low-cost environmental testing of rechargeable battery cells, which normally needs a commercial climate chamber and a separate cycler. The objective is to build an IoT test chamber in which a single 18650 lithium-ion cell can be held at a chosen temperature and humidity while its voltage, current, surface temperature, swelling and gas venting are logged live over Wi-Fi. The study involves an insulated box with a PWM-driven cement-resistor heater under PID control, a frozen-bottle cold store opened by a fan, passive humidity adjustment, and an independent 60 °C bimetal cutoff in the heater supply. The implementation was carried out using an ESP32 microcontroller, DHT22, DS18B20, FSR-402 and MQ-135 sensors, IRLZ44N MOSFETs, MQTT with a Node-RED dashboard, and a Python first-order Thevenin model of the cell. Four ideas set the work apart: replaying real hourly weather from a chosen city and day inside the chamber, watching the cell for early failure while stressing it, a thermal fingerprint from the cell's response to a small heat step, and a ghost curve that overlays the model's predicted voltage on the measured voltage. In simulation the PID loop held 40 °C with an RMS error of 0.03 K against 0.46 K for on/off control, and a recorded Delhi heatwave day was replayed four times faster with an RMS tracking error of 0.89 K. The hardware measurements will be added once the V1 bench tests are complete. New parts cost roughly Rs 350 to 650, making temperature-aware battery testing practical for student laboratories.",
+  "guideLines": [
+    "Assistant Professor",
+    "School of Computer Science and Engineering (SoCSE)",
+    "R V University (RVU)",
+    "Bengaluru- 560 059, Karnataka, India"
+  ]
+}

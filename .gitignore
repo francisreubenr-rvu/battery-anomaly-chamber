@@ -1,0 +1,40 @@
+# macOS / external SSD
+.DS_Store
+._*
+.AppleDouble
+__MACOSX/
+
+# Office / LibreOffice lock files
+~$*
+.~lock.*
+
+# LaTeX build artefacts
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+
+# Report build output
+src/report/out/
+src/report/pages.json
+src/report/index.json
+node_modules/
+
+# Presentation build output
+src/presentation/placeholders.json
+src/presentation/*.pptx
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets
+.env
+.env.*

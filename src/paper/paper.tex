@@ -1,0 +1,372 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[nocompress]{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage[hyphens]{url}
+\usepackage{microtype}
+\usepackage{balance}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\hyph}{-}
+\newcommand{\degC}{\,$^\circ$C}
+\newcommand{\mohm}{\,m$\Omega$}
+\graphicspath{{figs/}}
+\hyphenation{Arduino Thevenin reanalysis thermo-electric}
+
+\begin{document}
+\bstctlcite{IEEEexample:BSTcontrol}
+
+\title{A Low-Cost IoT Climate Chamber for Temperature-Aware Lithium-Ion Cell Testing with Weather Replay and a Thevenin Ghost-Curve Twin}
+
+\author{
+\IEEEauthorblockN{Francis Reuben R, Avaneesh Rajesh Shetty, Mohammed Affan Khan and Vivek Gowda BN}
+\IEEEauthorblockA{School of Computer Science and Engineering, RV University, Bengaluru 560059, India\\
+\{francisreubenrbtech25, avaneeshrajeshshettybtech25, mohammdaffankhanbtech25, vivekgowdabnbtech25\}@rvu.edu.in}
+}
+
+\maketitle
+
+\begin{abstract}
+Battery capacity, internal resistance, ageing and safety all depend on temperature, yet the low-cost testers built around hobby microcontrollers usually measure cells at whatever the room temperature happens to be. This paper presents the design and model-based evaluation of a small IoT climate chamber that holds a single 18650 lithium-ion cell at a chosen temperature while measuring it. The chamber uses a duty-limited resistive heater under split-range PID control, a fan-gated ice store for cooling, an ESP32 controller, MQTT telemetry, and an independent bimetal cutoff, with about Rs~500 of new parts. Three ideas are added on top of the chamber: replay of a real day of hourly weather for a chosen city, a first-order Thevenin ``ghost curve'' that runs beside the hardware and raises an alert when the measured voltage drifts from it, and a thermal fingerprint that estimates the cell's thermal time constant from the chamber's own steps. Using lumped models with stated parameters and real reanalysis weather for Delhi and Bengaluru, we quantify what such a chamber can and cannot do. PID control held 40\degC{} with 0.03\,K RMS error against 0.46\,K for on/off control, but its overshoot grew to 2.7\,K when the plant was twice as slow as assumed. Weather replay stayed under 1\,K RMS error only up to a four-fold time compression. A single load-step resistance estimate carried a noise of about 10.6\mohm{} for 3\,mV voltage noise, so roughly 15 averaged pulses are needed to resolve the expected change between 25\degC{} and 40\degC. A naive step fit doubled the thermal time constant, while an input-aware regression recovered it within 0.2\,\%. These results turn a hobby build into a set of explicit design rules and limits, and hardware validation is under way.
+\end{abstract}
+
+\begin{IEEEkeywords}
+battery testing, climate chamber, ESP32, Internet of Things, digital twin, equivalent circuit model, PID control, weather replay, lithium-ion safety
+\end{IEEEkeywords}
+
+\section{Introduction}
+A lithium-ion cell does not have one capacity or one internal resistance. Both move with temperature, and so do the rates of the side reactions that age the cell \cite{ma2018}. Post-mortem studies of commercial 18650 cells show two ageing regimes that meet near room temperature: lithium plating dominates in the cold and growth of the solid electrolyte interphase dominates in the heat \cite{waldmann2014}. At the far end of the scale, decomposition reactions that begin well below 100\degC{} can feed one another until the cell vents or burns \cite{feng2018,lenz2023}. Any statement about how a cell performs is therefore incomplete unless it says at what temperature it was measured.
+
+Industry handles this by placing the cell inside an environmental chamber and wiring it to a separate cycler through a cable port. Standards such as UN~38.3 for transport, IEC~62133-2 for portable cell safety and IEC~60068-2-78 for damp heat describe the conditions such chambers create \cite{un383,iec62133,iec60068}. The instruments are accurate, but their price puts them out of reach of most student laboratories and small repair workshops. Meanwhile, the low-cost testers that these groups do build, usually around an ESP32 or Arduino, run at uncontrolled room temperature, so their capacity and resistance readings are mixed with the weather of the day \cite{acosta2025,phan2024}.
+
+This gap is sharper in India. Many northern cities see air temperatures above 45\degC{} before the monsoon, while coastal cities stay humid for most of the year, and two-wheeler packs and phones live through both. A student group that wants to know how a cell behaves on a Delhi afternoon compared with a Bengaluru morning has no cheap way to answer the question.
+
+We address it with a small chamber built mainly from parts already owned for an earlier battery-monitoring prototype. The chamber is easy to describe; the harder question is what it can actually deliver, because a thermocol box, a cement resistor and a hobby ADC each impose limits that a datasheet does not state. The paper therefore spends as much effort on quantifying those limits as on describing the design. Its contributions are:
+\begin{enumerate}
+\item A complete low-cost design that combines climate control, in-chamber cell sensing, MQTT telemetry and a three-layer safety chain (Section~\ref{sec:design}).
+\item A weather-replay method that turns real hourly reanalysis data for a city and date into a safe, time-compressed setpoint schedule, with an analysis of how far the time can be compressed before tracking fails (Sections~\ref{sec:replay} and \ref{sec:res_replay}).
+\item A temperature-dependent Thevenin ghost curve with a residual alarm, and a Monte Carlo study of its detection probability and false alarms (Sections~\ref{sec:twin} and \ref{sec:res_anom}).
+\item An error budget for the two cheap health indicators the chamber offers: the DC resistance from a load step and a thermal time constant, including a bias in the obvious way of estimating the latter and a simple correction (Sections~\ref{sec:res_ir} and \ref{sec:res_fp}).
+\end{enumerate}
+All numerical results in this paper come from models with the parameters listed in Table~\ref{tab:params}; they are design evidence, not hardware measurements. Section~\ref{sec:disc} discusses what that means for their use.
+
+\section{Related Work}\label{sec:related}
+\subsection{Battery characterisation across temperature}
+Xu \emph{et al.} built a temperature-dependent second-order RC model of an 18650 cell from tests at five temperatures between 5\degC{} and 45\degC, using an incubator and a commercial cycler; the model reproduced voltage within about 30\,mV and a dual Kalman filter estimated state of charge within 0.4\,\% \cite{xu2019}. Equivalent circuit models of this type are well understood: Hu \emph{et al.} compared twelve of them and found first-order RC models competitive for many cells \cite{hu2012}, and Plett set out how such models are identified and embedded in Kalman filters \cite{plett2004}. Ma \emph{et al.} review how temperature enters capacity, power and ageing \cite{ma2018}. Data-driven ageing models have also become strong, as in the early-cycle life prediction of Severson \emph{et al.} \cite{severson2019}, but they need large, well controlled datasets that low-cost rigs do not yet produce.
+
+\subsection{Low-cost temperature chambers}
+OpenTCC is a 72\,L open hardware chamber with heating pads, two Peltier modules and an Arduino; it covers 20\degC{} to 55\degC{} with about $\pm$0.2\degC{} hysteresis control, but heating across that range took about two hours and cooling back took over four \cite{sanchez2020}. Garrido-L\'opez \emph{et al.} drove Peltier modules from an ESP32 under cascade PID control and reproduced recorded cold-chain temperature histories with a mean absolute error near 0.19\degC, which is the closest precedent for replaying a recorded climate \cite{garrido2025}. Two groups have built low-cost chambers specifically for batteries. Youngleson and Rajakaruna describe a low-cost climate chamber for testing lithium-ion batteries under site conditions \cite{youngleson2021}. Fatmawati \emph{et al.} built an Arduino-controlled chamber that held tropical conditions of 25\degC{} to 35\degC{} and 70\,\% to 80\,\% relative humidity for calendar ageing of a LiFePO$_4$ cell, checked against national weather service data \cite{fatmawati2026}.
+
+\subsection{Low-cost cell testers and digital twins}
+Acosta-Rivera \emph{et al.} used an ESP32 with current and voltage sensing, relay-switched charging and a fixed resistive load, logged over MQTT to a database and a Node-RED dashboard, and cycled 18650 packs 200 times; their tests ran at roughly constant room temperature and they list thermal control as future work \cite{acosta2025}. Phantanaikasem \emph{et al.} reported an ESP32 capacity tester for teaching with about 1.7\,\% capacity error \cite{phan2024}. On the modelling side, Wu \emph{et al.} and Li \emph{et al.} describe battery digital twins that fuse cell models with measured data, the latter as a cloud battery management system \cite{wu2020,li2020}.
+
+\subsection{Gap}
+Table~\ref{tab:compare} places this work beside the closest systems. The pieces exist separately: controlled chambers, battery-specific chambers with fixed climate profiles, IoT testers at room temperature, and model-based twins built on laboratory data. What we have not found is an open, student-scale instrument that combines a controlled climate, replay of an arbitrary recorded day, in-chamber health sensing and a live model comparison, together with a quantitative account of the limits such a build imposes on each measurement.
+
+\begin{table}[t]
+\caption{Capabilities of related systems and this work}
+\label{tab:compare}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Work & Ctrl. T & Battery & Cell meas. & IoT & Model & Replay \\
+\midrule
+Xu \emph{et al.} \cite{xu2019} & Yes & Yes & Yes & No & Yes & No \\
+OpenTCC \cite{sanchez2020} & Yes & No & No & No & No & No \\
+Garrido-L\'opez \cite{garrido2025} & Yes & No & No & Yes & No & Yes \\
+Fatmawati \cite{fatmawati2026} & Yes & Yes & Yes & Partial & No & Diurnal \\
+Acosta-Rivera \cite{acosta2025} & No & Yes & Yes & Yes & No & No \\
+Phantanaikasem \cite{phan2024} & No & Yes & Yes & Yes & No & No \\
+This work & Yes & Yes & Yes & Yes & Yes & Any day \\
+\bottomrule
+\end{tabular}
+\\[2pt]\raggedright\scriptsize ``Partial'': real-time monitoring is reported, but not a networked dashboard with remote control.
+\end{table}
+
+\section{System Design}\label{sec:design}
+\subsection{Architecture}
+Fig.~\ref{fig:block} shows the system. An ESP32 \cite{esp32} reads all sensors, runs the control and safety logic, and publishes telemetry over Wi-Fi to an MQTT broker on a laptop \cite{mqtt}. A Node-RED dashboard subscribes to the telemetry, shows live charts and sends setpoints and commands from a phone. A Python process subscribes to the same stream, runs the cell model and publishes the predicted voltage and an anomaly flag. A last-will message tells the dashboard when the node drops off the network.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.74\textwidth]{block_diagram.pdf}
+\caption{Architecture of the chamber. Heater power passes through a fuse and a normally closed 60\degC{} bimetal thermostat before the switching MOSFET, so the hardware cutoff works even if the controller fails. The discharge load sits outside the box.}
+\label{fig:block}
+\end{figure*}
+
+\subsection{Enclosure and thermal path}
+The chamber is a thermocol box with walls of 25 to 30\,mm and a foam-sealed lid. A fan blows across the heater so that the cell is warmed by moving air and never by radiation from the element, a rule damp heat chambers also follow \cite{iec60068}. The cell rests on an aluminium tray in a standard holder. A frozen water bottle in a separate small box acts as a cold store; a fan in one connecting duct opens it, which gives a crude but controllable cooling valve. The discharge resistor, the electronics and the power adapter stay outside the box, so their heat does not enter the measurement.
+
+\subsection{Actuation and power}
+The heater is a 10\,$\Omega$ cement resistor on a 12\,V supply, switched on its low side by an IRLZ44N logic-level MOSFET \cite{irlz44n} at 20\,kHz. At full duty it would dissipate 14.4\,W, above the 10\,W rating of the part, so the firmware caps the duty cycle at 60\,\%, an average of 8.6\,W. The IRLZ44N's on-resistance is specified at 4\,V and 5\,V gate drive; at the ESP32's 3.3\,V it still switches 1.2\,A, but its case temperature is one of the first things the hardware tests will check. A gate resistor and pull-down keep the heater off while the controller boots.
+
+\subsection{Cell measurement}
+The cell is discharged through a second 10\,$\Omega$ resistor and MOSFET. Terminal voltage is read through a 100\,k$\Omega$ to 100\,k$\Omega$ divider and a 100\,nF capacitor into an ADC1 pin, because ADC2 cannot be used while Wi-Fi is active \cite{esp32}. The ESP32 ADC is non-linear near the ends of its range, so readings use the factory calibration curve and a 32-sample mean \cite{adccal}. Current is not measured directly; it is computed from the terminal voltage and the known load, $I = V_t/(R_L + R_{ds} + R_w)$, which gives about 0.42\,A at full charge and 0.30\,A at a 3.0\,V cut-off. A DS18B20 probe at 12-bit resolution measures the cell surface \cite{ds18b20}, a DHT22 measures air temperature and humidity \cite{dht22}, an FSR-402 under a light clamp tracks swelling, and an MQ-135 reports changes in the gas mix. The last two are kept as cheap sentinels: the MQ-135 cannot identify electrolyte vapour, only a change from its own baseline, and a steel 18650 can barely swells before it vents, so the FSR is mainly useful for pouch cells.
+
+\subsection{Safety chain}
+A heater beside a lithium cell is a hazard by design, so safety was layered before features were added (Table~\ref{tab:safety}). The firmware checks every limit before it touches an output and enters a latched trip state on any violation; it can only be cleared by hand after the box cools. The bimetal thermostat and fuse act whatever the software does. The procedural layer forbids charging in the first prototype, all abuse tests and unattended runs. The chamber is not built or tested to any standard and we make no claim of compliance.
+
+\begin{table}[t]
+\caption{Safety layers and limits}
+\label{tab:safety}
+\centering
+\footnotesize
+\begin{tabular}{@{}p{0.27\columnwidth}p{0.63\columnwidth}@{}}
+\toprule
+Layer & Rule \\
+\midrule
+Firmware & Cell surface $\le$50\degC{} in tests, trip at 55\degC; air trip at 55\degC; stop at 3.0\,V; trip on stale data ($>$10\,s), on $dT_{cell}/dt > 1$\,K/min, on gas or swelling rise \\
+Hardware & 60\degC{} normally closed thermostat and 2\,A fuse in series with the heater \\
+Procedure & No charging in V1 (later only 15\degC{} to 45\degC{} \cite{bu410}); no abuse tests; never unattended; tile or metal tray; sand and extinguisher at hand \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Firmware states}
+The controller moves through six states (Fig.~\ref{fig:states}). Because the DHT22 should not be read faster than every 2\,s, the control period is 2\,s. A hardware watchdog restarts a stalled loop into the boot state with every output off.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{state_diagram.pdf}
+\caption{Control states. TRIP is latched and only a manual reset after cool-down returns the chamber to IDLE.}
+\label{fig:states}
+\end{figure}
+
+\section{Models and Methods}\label{sec:models}
+\subsection{Chamber thermal model and control}
+The chamber is modelled as one lumped thermal mass:
+\begin{equation}
+C\,\frac{dT}{dt} = P_h - P_c - \frac{T - T_{amb}}{R_{th}},
+\label{eq:chamber}
+\end{equation}
+where $C$ lumps the air, tray, cell and inner walls, $R_{th}$ is the thermal resistance to the room, $P_h$ is heater power and $P_c = G_{ice}\,T\,u_c$ is the heat removed by the ice store with the valve fan at fraction $u_c$. The steady reachable band follows directly: $T_{max} = T_{amb} + d\,P_{h,max} R_{th}$ for a duty cap $d$, and $T_{min} = T_{amb}/(1 + G_{ice} R_{th})$. The values in Table~\ref{tab:params} are engineering estimates. As a check, a 20\,cm by 15\,cm by 15\,cm box has about 0.15\,m$^2$ of wall, and 25\,mm of thermocol at a conductivity near 0.035\,W/(m\,K) conducts about 0.2\,W/K, so a total conductance of 0.4\,W/K with leakage is plausible. The DHT22 is modelled with a 30\,s lag, 0.1\degC{} resolution and a reading every 2\,s.
+
+A discrete PID controller produces a signed output $u\in[-100,100]$\,\%:
+\begin{equation}
+u_k = K_p e_k + K_i \textstyle\sum_j e_j \Delta t + K_d\,(y_{k-1} - y_k)/\Delta t,
+\label{eq:pid}
+\end{equation}
+with positive $u$ driving the heater and negative $u$ opening the ice valve. The derivative acts on the measurement to avoid a kick at setpoint steps, and the integral is frozen while the output is saturated in the direction of the error. The starting gains, $K_p = 6$\,\%/K, $K_i = 0.012$\,\%/(K\,s) and $K_d = 40$\,\%\,s/K, were set by hand from the model's open-loop step; on hardware they will be re-tuned from a measured step using the Ziegler-Nichols rules as a starting point \cite{ziegler1942}. The baseline for comparison is on/off control with a $\pm$0.5\,K band.
+
+\begin{table}[t]
+\caption{Model and simulation parameters (assumed)}
+\label{tab:params}
+\centering
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+Quantity & Symbol & Value \\
+\midrule
+Room temperature & $T_{amb}$ & 27\degC \\
+Effective heat capacity & $C$ & 400\,J/K \\
+Thermal resistance to room & $R_{th}$ & 2.5\,K/W \\
+Heater power, duty cap & $P_{h,max}$, $d$ & 14.4\,W, 60\,\% \\
+Ice-store conductance & $G_{ice}$ & 0.15\,W/K \\
+Air sensor lag, resolution & $\tau_s$ & 30\,s, 0.1\degC \\
+Cell capacity at 25\degC & $Q_{25}$ & 2.5\,Ah \\
+Ohmic resistance at 25\degC & $R_{0,25}$ & 45\mohm \\
+RC branch at 25\degC & $R_{1,25}$, $\tau_1$ & 20\mohm, 30\,s \\
+Arrhenius constant & $B$ & 1800\,K \\
+Cell thermal time constant & $\tau_c$ & 480\,s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Weather replay}\label{sec:replay}
+Replay converts a recorded day into a setpoint schedule. Hourly 2\,m air temperature and humidity for a chosen point and date are taken from a reanalysis service, here NASA POWER \cite{power}, with Open-Meteo \cite{openmeteo} as the planned default; both rest on global reanalysis products such as ERA5 \cite{hersbach2020}. With $T_h$ the hourly values and $k$ the time compression factor, one recorded hour lasts $60/k$ minutes in the chamber, and the setpoint is
+\begin{equation}
+T_{set}(t) = \mathrm{RL}\!\left[\,\mathrm{clip}\big(\mathrm{interp}(tk/3600;\,h,\,T_h),\,T_{lo},\,T_{hi}\big)\right],
+\label{eq:replay}
+\end{equation}
+where interp is linear interpolation over the hour index $h$, clip enforces the safe band $T_{lo} = 20$\degC{} to $T_{hi} = 45$\degC{} for a lithium-ion cell, and RL limits the rate of change to 0.5\,K/min. The schedule is sent to the ESP32 as a JSON list over MQTT and interpolated every 2\,s.
+
+A first-order plant lags a ramp of slope $s$ by roughly $\tau s$, which suggests a simple bound on the replay error,
+\begin{equation}
+e_{rms} \lesssim \tau_{ol}\,k\,\mathrm{rms}(dT_h/dt),\qquad \tau_{ol} = C R_{th},
+\label{eq:lag}
+\end{equation}
+where the slope is taken in recorded time. Closed-loop control shortens the effective lag, so (\ref{eq:lag}) should overestimate the error; Section~\ref{sec:res_replay} tests how far.
+
+Fig.~\ref{fig:weather} shows the two profiles used. On 28 May 2024 the Delhi grid point ranged from 31.9\degC{} to 48.5\degC{} with relative humidity of only 6\,\% to 14\,\%. On 29 April 2024 the Bengaluru grid point ranged from 22.3\degC{} to 40.4\degC, with humidity from 12\,\% to 75\,\%. These are reanalysis grid values, which can differ by a few degrees from a city weather station, so we treat them as realistic profiles rather than local records.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{weather.pdf}
+\caption{Hourly 2\,m temperature (solid) and relative humidity (dotted) used for replay. Data: NASA POWER hourly point service \cite{power}.}
+\label{fig:weather}
+\end{figure}
+
+\subsection{Cell model and ghost curve}\label{sec:twin}
+The twin is a first-order Thevenin model with temperature-dependent parameters, following the approach of Xu \emph{et al.} \cite{xu2019}:
+\begin{align}
+V_t &= \mathrm{OCV}(z) - V_1 - I R_0(T), \label{eq:ecm1}\\
+\dot V_1 &= -V_1/(R_1 C_1) + I/C_1, \label{eq:ecm2}\\
+\dot z &= -I/\big(3600\,Q(T)\big), \label{eq:ecm3}\\
+R(T) &= R_{25}\exp\!\big[B\,(1/T - 1/298.15)\big]. \label{eq:arr}
+\end{align}
+It reads the measured current and cell temperature from MQTT and publishes the predicted voltage, which the dashboard draws over the measurement. With the assumed $B$, $R_0$ falls from 45\mohm{} at 25\degC{} to 33.7\mohm{} at 40\degC, a change of 11.3\mohm. Once real data exist, $R_0$, $R_1$, $\tau_1$, $B$ and the OCV curve will be fitted from rest and pulse data at three temperatures and validated at a fourth.
+
+The anomaly rule works on the residual $r = V_{meas} - V_{twin}$. From minutes 10 to 60 of each run the firmware learns the residual mean $\mu$ and standard deviation $\sigma$; afterwards it raises an alert when the 30\,s moving mean of $r$ falls below $\mu - 3\sigma$. A contact fault of resistance $R_f$ shifts the residual by $-I R_f$, about $-22$\,mV for 60\mohm{} at 0.37\,A.
+
+\subsection{Health indicators}\label{sec:health}
+\emph{DC resistance.} When the load switches on, the terminal voltage drops by $I R_0$ almost at once and then sags as the RC branch charges. Sampling the first reading a time $t_d$ after the switch gives
+\begin{equation}
+\hat R_0 = \frac{\Delta V}{I} = R_0 + R_1\big(1 - e^{-t_d/\tau_1}\big) + \frac{\sqrt2\,\sigma_v}{I}\,\xi,
+\label{eq:ir}
+\end{equation}
+where $\sigma_v$ is the noise of one averaged voltage reading and $\xi$ is a unit normal variable. The second term is a bias and the third sets the precision of a single pulse.
+
+\emph{Thermal fingerprint.} With the cell at rest, the chamber setpoint is stepped by 5\,K and the cell surface temperature is recorded. A lumped cell obeys $\tau_c\,\dot T_c = T_a - T_c$, where $T_a$ is the air temperature and $\tau_c$ depends on the cell's heat capacity and its contact with the moving air. A change in $\tau_c$ for the same cell in the same holder points to a change in the cell or its mounting. The obvious estimator fits $T_c(t) = T_0 + \Delta T(1 - e^{-(t-t_0)/\tau_c})$, which assumes the air steps instantly. Because the air itself rises with a time constant of the same order, we also use an input-aware estimator that regresses the measured slope on the measured air-cell difference,
+\begin{equation}
+\hat\tau_c = \frac{\sum_k (T_{a,k} - T_{c,k})^2}{\sum_k (T_{a,k} - T_{c,k})\,\dot T_{c,k}},
+\label{eq:fp}
+\end{equation}
+with $\dot T_c$ taken as a centred difference of a 30\,s moving mean.
+
+\subsection{Simulation set-up}
+Equation (\ref{eq:chamber}) and the controller were integrated with a 1\,s step. The sensitivity study rescales $C$ and $R_{th}$ by 0.5, 1 and 2 with the gains held fixed. Replay was run for compression factors from 1 to 24 on both profiles, scoring the RMS error against the safe setpoint after the first 30\,min. The resistance study draws 400 pulses per delay for $\sigma_v$ of 1, 3 and 8\,mV. The fingerprint study runs 150 trials with DS18B20 quantisation of 0.0625\degC, 0.03\degC{} noise on the cell probe and 0.1\degC{} on the air sensor. The anomaly study draws 200 two-hour residual traces per case, each the sum of white noise and a slowly varying model error (an Ornstein-Uhlenbeck process with 3\,mV standard deviation and a 10\,min correlation time), injects $R_f$ at 90\,min, and counts a detection if the alarm fires within 120\,s; false alarms are counted over the last hour of fault-free traces.
+
+\section{Results}\label{sec:results}
+\subsection{Reachable envelope}
+Fig.~\ref{fig:envelope} shows the steady band against room temperature. At 27\degC{} the heater can lift the box to 48.6\degC{} with the 60\,\% cap, and the ice store can pull it down only to 19.6\degC. Without the cap the maximum would be 63\degC, above the 55\degC{} limit we allow with a lithium-ion cell inside, so the duty cap is a safety feature as well as a component rating. The usable band for lithium-ion work is therefore about 20\degC{} to 45\degC{} at Bengaluru room temperatures, and it shifts up by one kelvin for every kelvin of room temperature.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{envelope.pdf}
+\caption{Steady reachable air temperature against room temperature for three heater duty caps and for the ice store (model, Table~\ref{tab:params}). The shaded band is usable with a lithium-ion cell inside.}
+\label{fig:envelope}
+\end{figure}
+
+\subsection{Step response and holding}
+Fig.~\ref{fig:step} and Table~\ref{tab:step} compare the two controllers over steps to 35\degC, 40\degC{} and 45\degC. PID reached 90\,\% of each step in about 16\,min, close to the open-loop time constant $CR_{th}$ of 16.7\,min, which shows that the heater, not the controller, sets the speed. Overshoot stayed at or below 0.68\,K. On/off control rose faster because it always applies full power, but it never settled inside the $\pm$0.5\,K band. Holding at 40\degC{} for an hour, PID gave an RMS error of 0.03\,K and a peak-to-peak band of 0.13\,K, against 0.46\,K and 1.76\,K for on/off. The PID figure flatters the real system: the DHT22's stated accuracy is about $\pm$0.5\degC{} \cite{dht22}, and the model ignores stratification of air inside the box.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{step.pdf}
+\caption{Simulated chamber air temperature for PID and on/off control over three setpoint steps.}
+\label{fig:step}
+\end{figure}
+
+\begin{table}[t]
+\caption{Simulated step response with nominal parameters}
+\label{tab:step}
+\centering
+\footnotesize
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Step (\degC) & Control & Rise (min) & Over. (K) & Settle (min) & RMS (K) \\
+\midrule
+27 to 35 & PID & 15.9 & 0.68 & 40.7 & 0.15 \\
+ & On/off & 6.8 & 0.94 & n/s & 0.44 \\
+35 to 40 & PID & 16.0 & 0.41 & 16.0 & 0.08 \\
+ & On/off & 6.6 & 0.83 & n/s & 0.45 \\
+40 to 45 & PID & 16.1 & 0.40 & 16.1 & 0.08 \\
+ & On/off & 11.4 & 0.58 & n/s & 0.47 \\
+\bottomrule
+\end{tabular}
+\\[2pt]\raggedright\scriptsize Rise: time to 90\,\% of the step. Settle: last exit from $\pm$0.5\,K within 60\,min; n/s: not settled. RMS over the last 10\,min.
+\end{table}
+
+\subsection{Sensitivity to an imperfect plant model}
+Our parameters are guesses, so Fig.~\ref{fig:robust} asks what happens to the same gains when the real box differs. A leakier box (smaller $R_{th}$) was benign: overshoot vanished, although the box approached the setpoint slowly because less heater margin was left. Halving $C$ kept overshoot below 0.75\,K. A slower, better insulated box was not benign. With both $C$ and $R_{th}$ doubled, overshoot rose to 2.66\,K and settling stretched to 103\,min, because the integral term accumulated during the long rise. The lesson is practical: the gains must be re-tuned from a measured step on the finished box, and if the box turns out slower than modelled, conditional integration or a smaller $K_i$ matters more than a perfect $K_p$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{robust.pdf}
+\caption{Overshoot and settling time for a 27\degC{} to 35\degC{} step when the true $C$ and $R_{th}$ differ from the values used to tune the controller (simulation).}
+\label{fig:robust}
+\end{figure}
+
+\subsection{Weather replay}\label{sec:res_replay}
+Fig.~\ref{fig:replaytrace} replays the Delhi day at $k=4$, so 24\,h last 6\,h in the chamber. The chamber followed the safe setpoint with an RMS error of 0.89\,K. The afternoon above 45\degC{} is clipped by the safety clamp, which raises the error against the raw recording to 1.74\,K; that part of the difference is deliberate. Fig.~\ref{fig:replayk} sweeps $k$. The error grows almost linearly with $k$, as (\ref{eq:lag}) predicts, but the closed loop keeps the error at about half of the open-loop bound or less across the whole range, so (\ref{eq:lag}) is a safe planning rule rather than a prediction. Taking 1\,K RMS as acceptable, the largest usable compression was 4 for Delhi and 3 for Bengaluru. The Delhi day fares slightly better partly because its clipped afternoon plateau needs no tracking at all. At $k=24$, one day per hour, the errors reached 6.0\,K and 7.7\,K, which means the cell would experience a different day from the one being replayed.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{replay_trace.pdf}
+\caption{Replay of Delhi, 28 May 2024, at four-fold compression (simulation). The recorded peak is clipped at 45\degC{} for safety.}
+\label{fig:replaytrace}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{replay_k.pdf}
+\caption{RMS tracking error against time compression for both profiles (simulation), with the open-loop bound of (\ref{eq:lag}).}
+\label{fig:replayk}
+\end{figure}
+
+\subsection{DC resistance from the load step}\label{sec:res_ir}
+Fig.~\ref{fig:ir} shows the estimate of (\ref{eq:ir}) against the delay of the first sample. With the assumed $\tau_1$ of 30\,s, the bias is negligible: 0.07\mohm{} at 100\,ms and 0.66\mohm{} at 1\,s. Noise is the real problem. One pulse with 3\,mV of voltage noise gives a standard deviation of 10.6\mohm, almost the whole 11.3\mohm{} change we hope to see between 25\degC{} and 40\degC. Resolving that change at two standard deviations needs about 15 averaged pulses at 3\,mV noise and about 100 at 8\,mV, so a single reading from the ESP32's ADC is not a resistance measurement. Real cells also have a faster RC branch than the one modelled \cite{xu2019}, which would make the bias larger; both points argue for a dedicated current-sense amplifier in the next version.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{ir_bias.pdf}
+\caption{DC resistance estimated from the voltage step against the delay of the first sample, with $\pm$1$\sigma$ bands for three voltage noise levels (simulation, true $R_0 = 45$\mohm, dotted).}
+\label{fig:ir}
+\end{figure}
+
+\subsection{Thermal fingerprint}\label{sec:res_fp}
+Fig.~\ref{fig:fp} shows why the obvious estimator fails. After a 5\,K setpoint step, the air needs several minutes to rise, so the cell's response is the convolution of two lags. Fitting a single exponential that assumes an instant air step returned $\tau_c = 16.5$\,min for a true value of 8.0\,min, a bias of about 100\,\% that is very repeatable ($\pm$0.01\,min) and therefore easy to mistake for a real measurement. The input-aware estimator of (\ref{eq:fp}), which uses the logged air temperature, returned $8.01 \pm 0.02$\,min. The fingerprint is only as useful as its repeatability on hardware, which test runs on the same cell will establish, but the estimator should use the measured air temperature from the start.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fingerprint.pdf}
+\caption{Left: air and cell surface response to a 5\,K setpoint step. Right: mean and standard deviation of the estimated time constant over 150 trials for a naive step fit and the input-aware estimator (simulation, true value 8\,min).}
+\label{fig:fp}
+\end{figure}
+
+\subsection{Ghost-curve anomaly detection}\label{sec:res_anom}
+Fig.~\ref{fig:anom} and Table~\ref{tab:anom} report how often the residual rule caught an injected contact resistance within two minutes. At 6\,mV of measurement noise, a 60\mohm{} fault was caught in 90\,\% of runs and a 100\mohm{} fault in all of them, while a 40\mohm{} fault was caught only 22\,\% of the time. Lower noise moved the threshold down: at 3\,mV, 40\mohm{} was caught in 87\,\% of runs. False alarms over a fault-free hour stayed between 0\,\% and 1\,\% of runs. The rule is conservative because the threshold uses the standard deviation of single samples while the test statistic is a 30\,s mean; that choice keeps false alarms rare, which matters more for an unattended dashboard than catching the smallest faults.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{anomaly.pdf}
+\caption{Probability of detecting an injected contact resistance within 120\,s for three noise levels, 200 runs each (simulation). The legend gives the fraction of fault-free runs with any false alarm in one hour.}
+\label{fig:anom}
+\end{figure}
+
+\begin{table}[t]
+\caption{Detection probability within 120\,s (simulation)}
+\label{tab:anom}
+\centering
+\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Noise & 10\mohm & 20\mohm & 40\mohm & 60\mohm & 100\mohm \\
+\midrule
+3\,mV & 0.03 & 0.18 & 0.87 & 1.00 & 1.00 \\
+6\,mV & 0.00 & 0.00 & 0.22 & 0.90 & 1.00 \\
+10\,mV & 0.00 & 0.00 & 0.00 & 0.08 & 0.99 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}\label{sec:disc}
+\subsection{Design rules}
+The results reduce to a short list of rules for anyone building a chamber of this kind. First, compute the envelope before buying parts: the heater rating, not the controller, sets both the maximum temperature and the speed, and a duty cap can serve as a safety limit. Second, measure a step on the finished box and re-tune, because a box that turns out slower than expected is exactly the case in which fixed gains overshoot. Third, choose the replay compression from (\ref{eq:lag}); about four-fold is the practical limit for a box with a quarter-hour time constant. Fourth, never trust a single load-step resistance from a microcontroller ADC; average many pulses or add a current-sense amplifier. Fifth, estimate thermal time constants from the measured air temperature, not from the setpoint.
+
+\subsection{Cost}
+The new parts for the first prototype cost about Rs~500 at typical Indian online prices: a DHT22 (about Rs~250), two IRLZ44N MOSFETs (about Rs~80), two cement resistors (about Rs~40), a KSD301 thermostat (Rs~54), a thermocol box (about Rs~50) and a 2\,A fuse with holder (about Rs~24). A new branded cell such as the Samsung 25R adds about Rs~585 if a salvaged one is not used. The ESP32, sensors, display and passive parts were reused from an earlier prototype, and the adapter, fans and cold store were salvaged. For comparison, one Indian supplier lists a 50 to 100\,L benchtop environmental chamber at about Rs~1.5 to 3 lakh before any cycler is added, so the gap is two to three orders of magnitude. Those instruments also do far more, and the point of this build is access to temperature as a variable, not a replacement for laboratory equipment.
+
+\subsection{Limitations and threats to validity}
+Every number in Section~\ref{sec:results} comes from models whose parameters were estimated rather than measured, and the hardware may differ substantially. The single-mass chamber model ignores air stratification and the heat of the sensors themselves; the MQ-135 heater alone adds close to a watt inside the box. The cell model is first order with an assumed OCV curve, and the anomaly study used a simple noise model. The ice store cannot reach much below 20\degC{} at Indian room temperatures, so cold-weather behaviour, where lithium plating matters, is out of reach. Humidity is only measured in the first prototype, and the Delhi humidity of 6\,\% to 14\,\% is far below what silica gel can achieve in a box, so humidity replay will need clamping to roughly 35\,\% to 85\,\%. Finally, reanalysis grid values are not station readings.
+
+\subsection{Ongoing validation}
+The hardware tests follow the same structure as this paper: a cutoff test with no cell inside, open-loop steps to measure $C$ and $R_{th}$, closed-loop steps and holding, discharges at about 25\degC{} and 40\degC, the ghost curve fed with measured current and temperature, injected contact faults using a series resistor, repeated thermal fingerprints on one cell, and a four-fold replay of the Delhi day. Each simulated result above will be replaced by, or compared against, its measured counterpart.
+
+\section{Conclusion}
+We have described a low-cost IoT climate chamber for single lithium-ion cells and, more importantly, measured on models what such a chamber can be trusted to do. With about Rs~500 of new parts it can hold roughly 20\degC{} to 45\degC{} at Indian room temperatures, control within a fraction of a kelvin, replay a real day of weather at up to four-fold speed, and catch contact faults of a few tens of milliohms through a model residual. The same analysis shows where the cheap approach breaks: single-pulse resistance readings are dominated by ADC noise, slow boxes punish fixed controller gains, and the natural way of estimating a thermal time constant is biased by a factor of two. Future work will validate these results on the hardware, add current sensing and a constant-current load, add temperature-gated charging, and fit the twin to measured data so that the ghost curve becomes a measured model rather than an assumed one.
+
+\section*{Acknowledgment}
+We thank Dr. Sheela S, Assistant Professor, School of Computer Science and Engineering, RV University, for guiding this work, and the School for lab access during the Internet of Things course.
+
+\balance
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

@@ -1,0 +1,10 @@
+digraph G { fontname="Liberation Serif"; node [fontname="Liberation Serif", fontsize=11, shape=box, style="rounded,filled", fillcolor="#f4f1ea", color="#5a5a5a"]; edge [fontname="Liberation Serif", fontsize=9, color="#444444"]; rankdir=LR; ranksep=0.5;
+ esp [label="ESP32 node\n(sensing + control)", fillcolor="#dbe6f1"];
+ brk [label="Mosquitto\nMQTT broker\n(laptop / RPi)"];
+ nr [label="Node-RED\ndashboard"]; db [label="CSV / InfluxDB\nlog"];
+ tw [label="Python twin\n(ghost curve,\nanomaly rules)"]; tg [label="Phone alert\n(Telegram bot)"];
+ om [label="Open-Meteo /\nNASA POWER\nhourly data"]; pr [label="Profile builder\n(Python)"]; phone [label="Phone browser"];
+ esp -> brk [label="telemetry, status,\nalert (QoS 1)"]; brk -> esp [label="setpoint, cmd,\nprofile"];
+ brk -> nr; nr -> brk [label="slider, start/stop"]; brk -> db; brk -> tw; tw -> brk [label="twin, anomaly"];
+ nr -> tg; om -> pr -> brk; phone -> nr;
+}

@@ -1,0 +1,116 @@
+{
+ "delhi": {
+  "tmin": 31.94,
+  "tmax": 48.5,
+  "rhmin": 6.38,
+  "rhmax": 14.38
+ },
+ "blr": {
+  "tmin": 22.29,
+  "tmax": 40.38,
+  "rhmin": 12.31,
+  "rhmax": 74.84
+ },
+ "step_pid": {
+  "27_to_35": {
+   "rise_min": 15.8,
+   "overshoot_K": 0.68,
+   "settle_min": 40.7,
+   "rms_hold_K": 0.13
+  },
+  "35_to_40": {
+   "rise_min": 16.1,
+   "overshoot_K": 0.41,
+   "settle_min": 16.0,
+   "rms_hold_K": 0.08
+  },
+  "40_to_45": {
+   "rise_min": 16.2,
+   "overshoot_K": 0.4,
+   "settle_min": 16.2,
+   "rms_hold_K": 0.08
+  }
+ },
+ "step_onoff": {
+  "27_to_35": {
+   "rise_min": 6.8,
+   "overshoot_K": 0.98,
+   "settle_min": 60.0,
+   "rms_hold_K": 0.48
+  },
+  "35_to_40": {
+   "rise_min": 7.5,
+   "overshoot_K": 0.78,
+   "settle_min": 59.1,
+   "rms_hold_K": 0.47
+  },
+  "40_to_45": {
+   "rise_min": 12.7,
+   "overshoot_K": 0.58,
+   "settle_min": 60.0,
+   "rms_hold_K": 0.51
+  }
+ },
+ "cool_45_to_30_pid_min": {
+  "rise_min": 17.1,
+  "overshoot_K": 1.6,
+  "settle_min": 53.5,
+  "rms_hold_K": 0.46
+ },
+ "chamber_limits": {
+  "tmax_heater": 48.6,
+  "tmin_ice": 19.6,
+  "tau_min": 16.7
+ },
+ "hold40": {
+  "pid_rms": 0.031,
+  "onoff_rms": 0.458,
+  "pid_p2p": 0.13,
+  "onoff_p2p": 1.71
+ },
+ "replay": {
+  "k4": {
+   "rmse_vs_safe_setpoint": 0.89,
+   "max_abs_vs_safe": 2.57,
+   "rmse_vs_recorded": 1.74,
+   "duration_h": 6.0
+  },
+  "k12": {
+   "rmse_vs_safe_setpoint": 2.14,
+   "max_abs_vs_safe": 3.71,
+   "rmse_vs_recorded": 3.78,
+   "duration_h": 2.0
+  }
+ },
+ "discharge": {
+  "25C": {
+   "mAh": 2490,
+   "hours": 7.05,
+   "i_start": 0.418,
+   "i_end": 0.3
+  },
+  "40C": {
+   "mAh": 2605,
+   "hours": 7.36
+  }
+ },
+ "ir_model": {
+  "20C": 49.9,
+  "25C": 45.0,
+  "30C": 40.7,
+  "35C": 37.0,
+  "40C": 33.7,
+  "45C": 30.8
+ },
+ "anomaly": {
+  "sigma_mV": 5.93,
+  "threshold_mV": -17.85,
+  "alert_delay_s": 10.0,
+  "step_mV": -22.2
+ },
+ "fingerprint": {
+  "480": 7.98,
+  "560": 9.32,
+  "400": 6.65
+ }
+}

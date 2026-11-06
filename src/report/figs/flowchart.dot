@@ -1,0 +1,11 @@
+digraph G { fontname="Liberation Serif"; node [fontname="Liberation Serif", fontsize=11, shape=box, style="rounded,filled", fillcolor="#f4f1ea", color="#5a5a5a"]; edge [fontname="Liberation Serif", fontsize=9, color="#444444"]; rankdir=TB; ranksep=0.28; nodesep=0.3;
+ s [label="Power on", shape=oval, fillcolor="#eeeeee"]; init [label="Init GPIO, PWM 20 kHz, I2C, 1-Wire,\nWi-Fi, MQTT (LWT), load config"];
+ st [label="Self-test: read every sensor,\ncheck ranges, MQ-135 warm-up timer"]; ok [label="All sensors valid?", shape=diamond, fillcolor="#fff7e0"];
+ loop [label="Every 2 s: read DHT22, DS18B20,\nADC (cell V, FSR, MQ-135, 32-sample mean)"];
+ safe [label="Safety check: T_cell <= 55 C, T_air <= 55 C,\nV_cell >= 3.0 V, data fresh, gas and FSR rules", fillcolor="#f6d5d3"];
+ sok [label="Within limits?", shape=diamond, fillcolor="#fff7e0"]; trip [label="TRIP: heater, load, fans off\nexcept circulation fan; buzzer; red LED;\npublish alert; latch", fillcolor="#f2b8b5"];
+ sp [label="Update setpoint\n(manual or replay interpolation,\nrate limit, clamp 20 to 45 C)"]; pid [label="PID -> u in [-100, +100] %\nheater PWM (cap 60 %) or ice fan"];
+ cellb [label="Cell task: rest / discharge / pulse,\nIR step, coulomb count"]; pub [label="Publish telemetry JSON,\nupdate OLED and RGB"];
+ s -> init -> st -> ok; ok -> trip [label="no"]; ok -> loop [label="yes"]; loop -> safe -> sok; sok -> trip [label="no"]; sok -> sp [label="yes"];
+ sp -> pid -> cellb -> pub; pub -> loop [label="next cycle"];
+}
