@@ -100,7 +100,7 @@ axs[0].set_ylabel("$C$ / nominal"); fig.tight_layout(w_pad=0.6); save(fig, "robu
 def power(fn, day):
     p = json.load(open(fn))["properties"]["parameter"]; ks = sorted(k for k in p["T2M"] if k.startswith(day))
     return np.array([p["T2M"][k] for k in ks]), np.array([p["RH2M"][k] for k in ks])
-dT, dRH = power("../data/delhi_power.json", "20240528"); bT, bRH = power("../data/blr_power.json", "20240429"); hrs = np.arange(24)
+dT, dRH = power("../report/data/delhi_power.json", "20240528"); bT, bRH = power("../report/data/blr_power.json", "20240429"); hrs = np.arange(24)
 R["weather"] = dict(delhi=[float(dT.min()), float(dT.max()), float(dRH.min()), float(dRH.max())], blr=[float(bT.min()), float(bT.max()), float(bRH.min()), float(bRH.max())])
 fig, ax = plt.subplots(figsize=(COL, 1.8)); ax2 = ax.twinx()
 ax.plot(hrs, dT, "o-", ms=2.2, color=C2, label="Delhi T"); ax.plot(hrs, bT, "s-", ms=2.2, color=C4, label="Bengaluru T")
@@ -217,6 +217,6 @@ save(fig, "anomaly")
 
 # 8. diagrams to vector pdf
 for d in ["block_diagram", "state_diagram"]:
-    subprocess.run(["dot", "-Tpdf", f"../figs/{d}.dot", "-o", f"figs/{d}.pdf"], check=True)
+    subprocess.run(["dot", "-Tpdf", f"../report/figs/{d}.dot", "-o", f"figs/{d}.pdf"], check=True)
 json.dump(R, open("results.json", "w"), indent=1)
 print(json.dumps(R, indent=1))
