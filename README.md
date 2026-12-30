@@ -35,14 +35,14 @@ Weather comes from NASA POWER (MERRA-2): Delhi on 28 May 2024 and Bengaluru on 2
 
 The files in `docs/` are generated. Edit the sources in `src/` and build again.
 
-**Paper,** from `src/paper/`. Needs numpy, matplotlib and LaTeX.
+**Paper,** from `src/paper/`. Needs numpy, matplotlib, scipy, Graphviz and LaTeX. Run `figs.py` in `src/report/` first, because two diagrams come from there.
 
 ```bash
 python3 paper_sims.py      # figures and results.json
 pdflatex paper && bibtex paper && pdflatex paper && pdflatex paper
 ```
 
-**Report,** from `src/report/`. Needs numpy, matplotlib, the Liberation Serif font, Node with `npm install docx`, LibreOffice and Poppler.
+**Report,** from `src/report/`. Needs numpy, matplotlib, Graphviz, the Liberation Serif font, Node with `npm install docx`, LibreOffice and Poppler.
 
 ```bash
 python3 figs.py            # figures

@@ -217,6 +217,6 @@ save(fig, "anomaly")
 
 # 8. diagrams to vector pdf
 for d in ["block_diagram", "state_diagram"]:
-    subprocess.run(["dot", "-Tpdf", f"../figs/{d}.dot", "-o", f"figs/{d}.pdf"], check=True)
+    subprocess.run(["dot", "-Tpdf", f"../report/figs/{d}.dot", "-o", f"figs/{d}.pdf"], check=True)
 json.dump(R, open("results.json", "w"), indent=1)
 print(json.dumps(R, indent=1))
